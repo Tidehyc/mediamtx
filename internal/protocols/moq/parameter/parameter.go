@@ -15,6 +15,7 @@ import (
 // - draft-17, section 9.3
 // - draft-18/19/20, section 10.2
 // - draft-21/22, section 9.20
+// - draft-23, section 9.19
 type Parameter interface {
 	isParameter()
 	paramType() uint64
@@ -29,6 +30,7 @@ type Parameter interface {
 // - draft-17, section 9.3
 // - draft-18/19/20, section 10.2
 // - draft-21/22, section 9.20
+// - draft-23, section 9.19
 type Parameters []Parameter
 
 // Unmarshal decodes parameters. Returns the number of bytes consumed.
@@ -70,8 +72,14 @@ func (p *Parameters) Unmarshal(count int, buf []byte, ver version.Version) (int,
 		case typeIncludeProperties:
 			param = &IncludeProperties{}
 
+		case typeExpires:
+			param = &Expires{}
+
 		case typeLargestObject:
 			param = &LargestObject{}
+
+		case typePaused:
+			param = &Paused{}
 
 		default:
 			return 0, fmt.Errorf("unsupported parameter type: %d", currentType)

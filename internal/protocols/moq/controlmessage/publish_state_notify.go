@@ -13,7 +13,7 @@ const typePublishStateNotify varint.Varint = 0x22
 // PublishStateNotify is a unilateral publisher notification in drafts 20 and later.
 // spec:
 // - draft-20, section 10.10
-// - draft-21/22, section 9.10
+// - draft-21/22/23, section 9.10
 type PublishStateNotify struct {
 	Parameters parameter.Parameters
 }
@@ -43,7 +43,7 @@ func (m *PublishStateNotify) unmarshal(buf []byte, ver version.Version) error {
 func (m PublishStateNotify) marshalSize(ver version.Version) int {
 	payloadSize := varint.Varint(len(m.Parameters)).MarshalSize(ver) + m.Parameters.MarshalSize(ver)
 
-	return marshalTypeAndPayloadSizeSize(typePublishStateNotify, ver) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typePublishStateNotify, payloadSize, ver) + payloadSize
 }
 
 func (m PublishStateNotify) marshalTo(buf []byte, ver version.Version) (int, error) {

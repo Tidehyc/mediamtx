@@ -2,6 +2,7 @@
 package controlmessage
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
@@ -9,11 +10,18 @@ import (
 	"github.com/bluenviron/mediamtx/internal/protocols/moq/version"
 )
 
+// MaxBodySize is the local receive limit and conservative send limit.
+// spec: draft-23, section 9.1.8
+const MaxBodySize = 65535
+
+// ErrFieldLengthExceeded reports a control message field exceeding its length limit.
+var ErrFieldLengthExceeded = errors.New("field length exceeded")
+
 // Message is a control message.
 // spec:
 // - draft-16/17, section 9
 // - draft-18/19/20, section 10
-// - draft-21/22, section 9
+// - draft-21/22/23, section 9
 type Message interface {
 	// Marshal encodes the message to bytes.
 	Marshal(ver version.Version) ([]byte, error)
@@ -23,6 +31,32 @@ type Message interface {
 	unmarshal(buf []byte, ver version.Version) error
 }
 
+func readBodySize(r io.Reader, ver version.Version) (int, error) {
+	if ver >= version.Draft23 {
+		var length varint.Varint
+		if err := length.Read(r, ver); err != nil {
+			return 0, err
+		}
+		if length > MaxBodySize {
+			return 0, fmt.Errorf("%w: control message body size %d", ErrFieldLengthExceeded, length)
+		}
+		return int(length), nil
+	}
+
+	var buf [2]byte
+	if _, err := io.ReadFull(r, buf[:]); err != nil {
+		return 0, err
+	}
+	return int(buf[0])<<8 | int(buf[1]), nil
+}
+
+func toUnexpectedEOF(err error) error {
+	if errors.Is(err, io.EOF) {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
 // Read reads a Message from a Reader.
 func Read(r io.Reader, ver version.Version) (Message, error) {
 	var t varint.Varint
@@ -30,17 +64,15 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 		return nil, err
 	}
 
-	var lenBuf [2]byte
-	_, err := io.ReadFull(r, lenBuf[:])
+	length, err := readBodySize(r, ver)
 	if err != nil {
-		return nil, err
+		return nil, toUnexpectedEOF(err)
 	}
-	length := uint16(lenBuf[0])<<8 | uint16(lenBuf[1])
 
 	payload := make([]byte, length)
 	_, err = io.ReadFull(r, payload)
 	if err != nil {
-		return nil, err
+		return nil, toUnexpectedEOF(err)
 	}
 
 	var m Message
@@ -66,6 +98,8 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 		m = &RequestOk{}
 	case typePublishStateNotify:
 		m = &PublishStateNotify{}
+	case typePublishDone:
+		m = &PublishDone{}
 	default:
 		return nil, fmt.Errorf("unknown message type: 0x%x", t)
 	}
@@ -78,13 +112,20 @@ func Read(r io.Reader, ver version.Version) (Message, error) {
 	return m, nil
 }
 
-func marshalTypeAndPayloadSizeSize(typ varint.Varint, ver version.Version) int {
-	return typ.MarshalSize(ver) + 2
+func payloadSizeSize(payloadSize int, ver version.Version) int {
+	if ver >= version.Draft23 {
+		return varint.Varint(payloadSize).MarshalSize(ver)
+	}
+	return 2
+}
+
+func marshalTypeAndPayloadSizeSize(typ varint.Varint, payloadSize int, ver version.Version) int {
+	return typ.MarshalSize(ver) + payloadSizeSize(payloadSize, ver)
 }
 
 func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte, ver version.Version) (int, error) {
-	if payloadSize > 0xFFFF {
-		return 0, fmt.Errorf("payload too big: %d", payloadSize)
+	if payloadSize > MaxBodySize {
+		return 0, fmt.Errorf("%w: control message body size %d", ErrFieldLengthExceeded, payloadSize)
 	}
 
 	n, err := typ.MarshalTo(buf, ver)
@@ -92,9 +133,15 @@ func marshalTypeAndPayloadSize(typ varint.Varint, payloadSize int, buf []byte, v
 		return 0, err
 	}
 
+	if ver >= version.Draft23 {
+		k, err := varint.Varint(payloadSize).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		return n + k, nil
+	}
+
 	buf[n] = byte(payloadSize >> 8)
 	buf[n+1] = byte(payloadSize)
-	n += 2
-
-	return n, nil
+	return n + 2, nil
 }

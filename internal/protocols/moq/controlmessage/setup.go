@@ -14,10 +14,11 @@ const typeSetup varint.Varint = 0x2F00
 // - draft-16, section 9.3.1
 // - draft-17, section 9.4.1
 // - draft-18/19/20, section 10.3.1
-// - draft-21/22, section 9.1
+// - draft-21/22/23, section 9.1
 const (
-	setupOptionPath      varint.Varint = 0x01
-	setupOptionAuthority varint.Varint = 0x05
+	setupOptionPath                  varint.Varint = 0x01
+	setupOptionAuthority             varint.Varint = 0x05
+	setupOptionMaxControlMessageSize varint.Varint = 0x09
 )
 
 // Setup is the SETUP control message.
@@ -25,10 +26,11 @@ const (
 // - draft-16, section 9.3
 // - draft-17, section 9.4
 // - draft-18/19/20, section 10.3
-// - draft-21/22, section 9.1
+// - draft-21/22/23, section 9.1
 type Setup struct {
-	Path      string
-	Authority string
+	Path                  string
+	Authority             string
+	MaxControlMessageSize uint64
 }
 
 func (*Setup) isMessage() {}
@@ -114,6 +116,10 @@ func (m *Setup) unmarshalOption(buf []byte, previousType *uint64, ver version.Ve
 	}
 	pos += n
 
+	if ver >= version.Draft23 && l > MaxBodySize {
+		return 0, fmt.Errorf("%w: setup option size %d", ErrFieldLengthExceeded, l)
+	}
+
 	if uint64(len(buf)-pos) < uint64(l) {
 		return 0, fmt.Errorf("not enough bytes for setup option")
 	}
@@ -127,9 +133,31 @@ func (m *Setup) unmarshalOption(buf []byte, previousType *uint64, ver version.Ve
 
 	case setupOptionAuthority:
 		m.Authority = value
+
+	case setupOptionMaxControlMessageSize:
+		if ver >= version.Draft23 {
+			err = m.unmarshalMaxControlMessageSize([]byte(value), ver)
+			if err != nil {
+				return 0, err
+			}
+		}
 	}
 
 	return pos, nil
+}
+
+func (m *Setup) unmarshalMaxControlMessageSize(value []byte, ver version.Version) error {
+	var limit varint.Varint
+	decoded, err := limit.Unmarshal(value, ver)
+	if err != nil || decoded != len(value) || limit < MaxBodySize || m.MaxControlMessageSize != 0 {
+		return fmt.Errorf("invalid MAX_CONTROL_MESSAGE_SIZE setup option")
+	}
+	m.MaxControlMessageSize = uint64(limit)
+	return nil
+}
+
+func (m Setup) hasMaxControlMessageSize(ver version.Version) bool {
+	return ver >= version.Draft23 && m.MaxControlMessageSize != 0
 }
 
 func (m Setup) optionCount() int {
@@ -160,22 +188,34 @@ func (m Setup) optionsSize(ver version.Version) int {
 		size += delta.MarshalSize(ver) +
 			varint.Varint(len(m.Authority)).MarshalSize(ver) +
 			len(m.Authority)
+		previousType = setupOptionAuthority
+	}
+
+	if m.hasMaxControlMessageSize(ver) {
+		delta := setupOptionMaxControlMessageSize - previousType
+		length := varint.Varint(varint.Varint(m.MaxControlMessageSize).MarshalSize(ver))
+		size += delta.MarshalSize(ver) + length.MarshalSize(ver) + int(length)
 	}
 
 	return size
 }
 
-func (m Setup) marshalSize(t varint.Varint, withCount bool, ver version.Version) int {
-	size := marshalTypeAndPayloadSizeSize(t, ver) + m.optionsSize(ver)
+func (m Setup) payloadSize(withCount bool, ver version.Version) int {
+	size := m.optionsSize(ver)
 	if withCount {
 		size += varint.Varint(m.optionCount()).MarshalSize(ver)
 	}
 	return size
 }
 
+func (m Setup) marshalSize(t varint.Varint, withCount bool, ver version.Version) int {
+	payloadSize := m.payloadSize(withCount, ver)
+	return marshalTypeAndPayloadSizeSize(t, payloadSize, ver) + payloadSize
+}
+
 func (m Setup) marshalTo(buf []byte, t varint.Varint, withCount bool, ver version.Version) (int, error) {
 	var k int
-	payloadSize := len(buf) - marshalTypeAndPayloadSizeSize(t, ver)
+	payloadSize := m.payloadSize(withCount, ver)
 	n, err := marshalTypeAndPayloadSize(t, payloadSize, buf, ver)
 	if err != nil {
 		return 0, err
@@ -220,6 +260,27 @@ func (m Setup) marshalTo(buf []byte, t varint.Varint, withCount bool, ver versio
 		}
 		n += k
 		n += copy(buf[n:], m.Authority)
+		previousType = setupOptionAuthority
+	}
+
+	if m.hasMaxControlMessageSize(ver) {
+		value := varint.Varint(m.MaxControlMessageSize)
+		delta := setupOptionMaxControlMessageSize - previousType
+		k, err = delta.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = varint.Varint(value.MarshalSize(ver)).MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
+		k, err = value.MarshalTo(buf[n:], ver)
+		if err != nil {
+			return 0, err
+		}
+		n += k
 	}
 
 	return n, nil

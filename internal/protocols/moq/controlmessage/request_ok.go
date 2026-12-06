@@ -14,7 +14,7 @@ const typeRequestOk varint.Varint = 0x07
 // - draft-16, section 9.7
 // - draft-17, section 9.6
 // - draft-18/19/20, section 10.5
-// - draft-21/22, section 9.3
+// - draft-21/22/23, section 9.3
 type RequestOk struct {
 	RequestID       uint64 // draft-16 only
 	Parameters      parameter.Parameters
@@ -68,7 +68,7 @@ func (m RequestOk) payloadSize(ver version.Version) int {
 }
 
 func (m RequestOk) marshalSize(ver version.Version) int {
-	return marshalTypeAndPayloadSizeSize(typeRequestOk, ver) + m.payloadSize(ver)
+	return marshalTypeAndPayloadSizeSize(typeRequestOk, m.payloadSize(ver), ver) + m.payloadSize(ver)
 }
 
 func (m RequestOk) marshalTo(buf []byte, ver version.Version) (int, error) {

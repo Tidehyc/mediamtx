@@ -16,7 +16,7 @@ const typeSubscribe varint.Varint = 0x03
 // - draft-16, section 9.9
 // - draft-17, section 9.8
 // - draft-18/19/20, section 10.7
-// - draft-21/22, section 9.6
+// - draft-21/22/23, section 9.6
 type Subscribe struct {
 	RequestID              uint64
 	RequiredRequestIDDelta uint64 // draft-17 only
@@ -70,7 +70,7 @@ func (m *Subscribe) unmarshal(buf []byte, ver version.Version) error {
 	}
 	buf = buf[n:]
 
-	if uint64(len(buf)) < uint64(tnLen) {
+	if uint64(len(buf)) < uint64(tnLen) || (ver >= version.Draft23 && tnLen == 0) {
 		return fmt.Errorf("invalid track name length: %d", tnLen)
 	}
 
@@ -111,7 +111,7 @@ func (m Subscribe) marshalSize(ver version.Version) int {
 		varint.Varint(len(m.Parameters)).MarshalSize(ver) +
 		m.Parameters.MarshalSize(ver)
 
-	return marshalTypeAndPayloadSizeSize(typeSubscribe, ver) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typeSubscribe, payloadSize, ver) + payloadSize
 }
 
 func (m Subscribe) marshalTo(buf []byte, ver version.Version) (int, error) {

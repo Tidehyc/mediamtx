@@ -16,7 +16,7 @@ const typeSubscribeOk varint.Varint = 0x04
 // - draft-16, section 9.10
 // - draft-17, section 9.9
 // - draft-18/19/20, section 10.8
-// - draft-21/22, section 9.7
+// - draft-21/22/23, section 9.7
 type SubscribeOk struct {
 	RequestID       uint64 // draft-16 only
 	TrackAlias      uint64
@@ -81,7 +81,7 @@ func (m SubscribeOk) payloadSize(ver version.Version) int {
 }
 
 func (m SubscribeOk) marshalSize(ver version.Version) int {
-	return marshalTypeAndPayloadSizeSize(typeSubscribeOk, ver) + m.payloadSize(ver)
+	return marshalTypeAndPayloadSizeSize(typeSubscribeOk, m.payloadSize(ver), ver) + m.payloadSize(ver)
 }
 
 func (m SubscribeOk) marshalTo(buf []byte, ver version.Version) (int, error) {

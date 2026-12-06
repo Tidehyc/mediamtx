@@ -9,7 +9,7 @@ import (
 
 const typePublishOk varint.Varint = 0x1E
 
-// PublishOk is the PUBLISH_OK control message.
+// PublishOk is the standalone PUBLISH_OK control message. Since draft-18, use [RequestOk] instead.
 // spec:
 // - draft-16, section 9.14
 // - draft-17, section 9.12
@@ -68,7 +68,7 @@ func (m PublishOk) payloadSize(ver version.Version) int {
 }
 
 func (m PublishOk) marshalSize(ver version.Version) int {
-	return marshalTypeAndPayloadSizeSize(typePublishOk, ver) + m.payloadSize(ver)
+	return marshalTypeAndPayloadSizeSize(typePublishOk, m.payloadSize(ver), ver) + m.payloadSize(ver)
 }
 
 func (m PublishOk) marshalTo(buf []byte, ver version.Version) (int, error) {

@@ -26,7 +26,7 @@ func checkRequiredRequestIDDelta(requestID uint64, delta uint64) error {
 // - draft-17, section 9.11
 // - draft-18/19, section 10.10
 // - draft-20, section 10.11
-// - draft-21/22, section 9.8
+// - draft-21/22/23, section 9.8
 type Publish struct {
 	RequestID              uint64
 	RequiredRequestIDDelta uint64 // draft-17 only
@@ -83,7 +83,7 @@ func (m *Publish) unmarshal(buf []byte, ver version.Version) error {
 	}
 	buf = buf[n:]
 
-	if uint64(len(buf)) < uint64(tnLen) {
+	if uint64(len(buf)) < uint64(tnLen) || (ver >= version.Draft23 && tnLen == 0) {
 		return fmt.Errorf("invalid track name length: %d", tnLen)
 	}
 
@@ -132,7 +132,7 @@ func (m Publish) marshalSize(ver version.Version) int {
 		m.Parameters.MarshalSize(ver) +
 		m.TrackProperties.MarshalSize(ver)
 
-	return marshalTypeAndPayloadSizeSize(typePublish, ver) + payloadSize
+	return marshalTypeAndPayloadSizeSize(typePublish, payloadSize, ver) + payloadSize
 }
 
 func (m Publish) marshalTo(buf []byte, ver version.Version) (int, error) {
